@@ -16,7 +16,6 @@ var parsedConfig = &Config{
 		Port:            443,
 		User:            "nobody",
 		CookieSecret:    "supersecret",
-		CSRFSecret:      "supersecret",
 		HTTPLogFile:     "cashierd.log",
 		ShutdownTimeout: "30s",
 		DrainDelay:      "15s",

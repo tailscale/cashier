@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/gorilla/csrf"
 	"golang.org/x/oauth2"
 
 	"github.com/cashier-go/cashier/lib"
@@ -214,11 +213,8 @@ func (a *application) revoked(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) getAllCerts(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-CSRF-Token", csrf.Token(r))
 	tmpl := template.Must(template.New("certs.html").Parse(templates.Certs))
-	tmpl.Execute(w, map[string]interface{}{
-		csrf.TemplateTag: csrf.TemplateField(r),
-	})
+	tmpl.Execute(w, nil)
 }
 
 func (a *application) getCertsJSON(w http.ResponseWriter, r *http.Request) {

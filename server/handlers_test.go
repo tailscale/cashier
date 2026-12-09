@@ -100,19 +100,22 @@ func TestSignRevoke(t *testing.T) {
 		t.Fatal("Did not receive a certificate")
 	}
 
-	// 2. Request the issued certs page, to obtain the necessary CSRF token
-	req, _ = http.NewRequest("GET", "/admin/certs", nil)
+	// 2. A cross-origin revocation attempt must be rejected
+	req, _ = http.NewRequest("POST", "/admin/revoke", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	resp = httptest.NewRecorder()
 	a.setSessionVariable(resp, req, "username", "test")
+	req.PostForm = url.Values{
+		"cert_id": []string{cert.KeyId},
+	}
 	a.ServeHTTP(resp, req)
-	csrfToken := resp.Result().Header.Get("X-CSRF-Token")
+	if resp.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin revoke: got status %d, want %d", resp.Code, http.StatusForbidden)
+	}
 
 	// 3. Revoke the cert
 	req, _ = http.NewRequest("POST", "/admin/revoke", nil)
-	for _, cookie := range resp.Result().Cookies() {
-		req.AddCookie(cookie)
-	}
-	req.Header.Set("X-CSRF-Token", csrfToken)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	resp = httptest.NewRecorder()
 	a.setSessionVariable(resp, req, "username", "test")
 	req.PostForm = url.Values{

@@ -37,7 +37,6 @@ func newTestApp(t *testing.T, provider auth.Provider) *application {
 	}
 	app := newApplication(keysigner, provider, certstore, &config.Server{
 		CookieSecret: "secret",
-		CSRFSecret:   "0123456789abcdef",
 	})
 	return app
 }
