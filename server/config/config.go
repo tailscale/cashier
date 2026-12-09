@@ -45,7 +45,6 @@ type Server struct {
 	Port                  int      `hcl:"port"`
 	User                  string   `hcl:"user"`
 	CookieSecret          string   `hcl:"cookie_secret"`
-	CSRFSecret            string   `hcl:"csrf_secret"`
 	HTTPLogFile           string   `hcl:"http_logfile"`
 	Database              Database `hcl:"database"`
 	RequireReason         bool     `hcl:"require_reason"`
@@ -150,9 +149,6 @@ func setFromEnvironment(c *Config) {
 	if os.Getenv("OAUTH_CLIENT_SECRET") != "" {
 		c.Auth.OauthClientSecret = os.Getenv("OAUTH_CLIENT_SECRET")
 	}
-	if os.Getenv("CSRF_SECRET") != "" {
-		c.Server.CSRFSecret = os.Getenv("CSRF_SECRET")
-	}
 	if os.Getenv("COOKIE_SECRET") != "" {
 		c.Server.CookieSecret = os.Getenv("COOKIE_SECRET")
 	}
@@ -179,7 +175,6 @@ func setFromVault(c *Config) error {
 	}
 	c.Auth.OauthClientID = get(c.Auth.OauthClientID)
 	c.Auth.OauthClientSecret = get(c.Auth.OauthClientSecret)
-	c.Server.CSRFSecret = get(c.Server.CSRFSecret)
 	c.Server.CookieSecret = get(c.Server.CookieSecret)
 	c.Server.Database.Password = get(c.Server.Database.Password)
 	if c.AWS != nil {

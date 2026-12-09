@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/csrf"
 	"github.com/gorilla/handlers"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/sessions"
@@ -244,7 +243,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 func (a *application) setupRoutes() {
 	// login required
-	csrfHandler := csrf.Protect([]byte(a.config.CSRFSecret), csrf.Secure(a.config.UseTLS))
+	csrfHandler := http.NewCrossOriginProtection().Handler
 	a.router.Methods("GET").Path("/").HandlerFunc(a.index)
 	a.router.Methods("POST").Path("/admin/revoke").Handler(a.authed(csrfHandler(http.HandlerFunc(a.revoke))))
 	a.router.Methods("GET").Path("/admin/certs").Handler(a.authed(csrfHandler(http.HandlerFunc(a.getAllCerts))))

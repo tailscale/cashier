@@ -23,7 +23,6 @@ const Certs = `
 			<input class="u-full-width search" type="text" placeholder="Search" id="q" />
 			<button class="button-primary" id="toggle-certs" onclick="toggleExpired()">Show Expired</button>
 			<form action="/admin/revoke" method="post" id="form_revoke">
-			{{ .csrfField }}
 			<table id="cert-table">
 				<thead>
 				<tr>
