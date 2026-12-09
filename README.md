@@ -16,6 +16,7 @@
 	- [aws](#aws)
 	- [vault](#vault)
 - [Usage](#usage)
+	- [Post-quantum keys](#post-quantum-keys)
 	- [Using cashier client](#using-cashier-client)
 	- [Configuring SSH](#configuring-ssh)
 	- [Revoking certificates](#revoking-certificates)
@@ -73,7 +74,7 @@ docker run -it --rm -p 10000:10000 --name cashier -v ${PWD}:/cashier ghcr.io/cas
 ```
 
 # Requirements
-Go 1.26 or later
+Go 1.27.5 or later
 
 ## Server
 
@@ -191,6 +192,7 @@ Supported options:
 - `additional_principals`: array of string. By default certificates will have one principal set - the username portion of the requester's email address. If `additional_principals` is set, these will be added to the certificate e.g. if your production machines use shared user accounts.
 - `max_age`: string. If set the server will not issue certificates with an expiration value longer than this, regardless of what the client requests. Must be a valid Go [`time.Duration`](https://golang.org/pkg/time/#ParseDuration) string.
 - `permissions`: array of string. Specify the actions the certificate can perform. See the [`-O` option to `ssh-keygen(1)`](http://man.openbsd.org/OpenBSD-current/man1/ssh-keygen.1) for a complete list. e.g. `permissions = ["permit-pty", "permit-port-forwarding", force-command=/bin/ls", "source-address=192.168.0.0/24"]`
+- `require_pqc_keys`: boolean. If set to `true` every certificate must be signed with a post-quantum signature: the `signing_key` must be an `ssh-mldsa44-ed25519` (ML-DSA-44 + Ed25519 hybrid) key and the server will refuse to start otherwise. User keys must be `ssh-mldsa44-ed25519` or `ecdsa-sha2-nistp384`; requests for any other key type are rejected with `403 Forbidden`. See [post-quantum keys](#post-quantum-keys).
 
 ## aws
 AWS configuration is only needed for accessing signing keys stored on S3, and isn't totally necessary even then.  
@@ -212,8 +214,19 @@ Cashier comes in two parts, a [cli](cmd/cashier) and a [server](cmd/cashierd).
 The server is configured using a HCL configuration file - [example](example-server.conf).
 
 For the server you need the following:
-- A new ssh private key. Generate one using `ssh-keygen` - e.g. `ssh-keygen -f ssh_ca` - this is your CA signing key. At this time Cashier supports RSA, ECDSA and Ed25519 keys. *Important* This key should be kept safe - *ANY* ssh key signed with this key will be able to access your machines.
+- A new ssh private key. Generate one using `ssh-keygen` - e.g. `ssh-keygen -f ssh_ca` - this is your CA signing key. At this time Cashier supports RSA, ECDSA, Ed25519 and `ssh-mldsa44-ed25519` keys. *Important* This key should be kept safe - *ANY* ssh key signed with this key will be able to access your machines.
 - OAuth (Google or GitHub) credentials. You may also need to set the callback URL when creating these.
+
+## Post-quantum keys
+Cashier supports the `ssh-mldsa44-ed25519` hybrid (ML-DSA-44 + Ed25519) key type implemented by recent OpenSSH releases, for both user keys and the CA signing key. A signature is only valid if both the ML-DSA and the Ed25519 components verify.
+
+- CA: a certificate is only as strong as the key that signed it. For post-quantum protection generate the CA key with `ssh-keygen -t mldsa44-ed25519 -f ssh_ca`.
+- Server: set `require_pqc_keys = true` in the `ssh` section to require a hybrid CA key, so every issued certificate carries an `ssh-mldsa44-ed25519` signature. User keys are restricted to `ssh-mldsa44-ed25519` and `ecdsa-sha2-nistp384`.
+- Client: set `key_type = "mldsa44-ed25519"`, or `key_type = "ecdsa"` with `key_size = 384`. Note that an `ecdsa-sha2-nistp384` user key is not itself post-quantum: the certificate signature is, but proof of possession of the user key during ssh authentication is not.
+- sshd: OpenSSH's default server-side `CASignatureAlgorithms` does not include `ssh-mldsa44-ed25519`, so certificates signed by a hybrid CA are rejected unless you add `CASignatureAlgorithms +ssh-mldsa44-ed25519` to `sshd_config` on every host.
+- To migrate CA keys, list both the old and the new CA public keys in `TrustedUserCAKeys` until all certificates issued by the old CA have expired.
+
+The pure ML-DSA key types supported by Go (`ssh-mldsa-44` etc.) are not accepted by `require_pqc_keys`, as either CA or user keys, because OpenSSH does not support the certificate format Go uses for them.
 
 ## Using cashier client
 Once the server is up and running you'll need to configure your client.  
@@ -221,8 +234,8 @@ The client is configured using either a [HCL](https://github.com/hashicorp/hcl) 
 
 - `--ca`          CA server (default "http://localhost:10000").
 - `--config`      Path to config file (default "~/.cashier.conf").
-- `--key_size`    Key size. Ignored for ed25519 keys (default 2048).
-- `--key_type`    Type of private key to generate - rsa, ecdsa or ed25519 (default "rsa").
+- `--key_size`    Key size. Ignored for ed25519 and mldsa44-ed25519 keys (default 2048).
+- `--key_type`    Type of private key to generate - rsa, ecdsa, ed25519 or mldsa44-ed25519 (default "rsa").
 - `--key_file_prefix` Prefix for filename for SSH keys and cert (optional, no default). The public key is put in a file with `id_<id>.pub` appended to it; the public cert file in a file with `id_<id>-cert.pub` appended to it. The private key is stored in a file with `id_<id>` appended to it. <id> is taken from the id stored on the server.
 - `--validity`    Key validity (default 24h).
 

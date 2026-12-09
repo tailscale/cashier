@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 
 	"github.com/cashier-go/cashier/lib"
 	"github.com/cashier-go/cashier/server/auth/testprovider"
+	"github.com/cashier-go/cashier/server/config"
+	"github.com/cashier-go/cashier/server/signer"
 	"github.com/cashier-go/cashier/testdata"
 )
 
@@ -190,5 +193,40 @@ func TestDrain(t *testing.T) {
 	server.app.ServeHTTP(w, req)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("Expected status 503, got %d", w.Code)
+	}
+}
+
+func TestSignRejectsClassicalKeyWhenPQCRequired(t *testing.T) {
+	a := newTestApp(t, testprovider.New())
+	keysigner, err := signer.New(&config.SSH{SigningKey: writeSigningKey(t, testdata.HybridCA), MaxAge: "4h", RequirePQCKeys: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.keysigner = keysigner
+
+	sign := func(key []byte) (*httptest.ResponseRecorder, *lib.SignResponse) {
+		s, _ := json.Marshal(&lib.SignRequest{Key: string(key), ValidUntil: time.Now().UTC().Add(4 * time.Hour)})
+		req, _ := http.NewRequest("POST", "/sign", bytes.NewReader(s))
+		req.Header.Set("Authorization", "Bearer abcdef")
+		resp := httptest.NewRecorder()
+		a.ServeHTTP(resp, req)
+		r := &lib.SignResponse{}
+		if err := json.NewDecoder(resp.Body).Decode(r); err != nil {
+			t.Fatal(err)
+		}
+		return resp, r
+	}
+
+	resp, r := sign(testdata.Pub)
+	if resp.Code != http.StatusForbidden {
+		t.Errorf("classical key: got status %d, want %d", resp.Code, http.StatusForbidden)
+	}
+	if !strings.Contains(r.Response, ssh.KeyAlgoMLDSA44Ed25519) {
+		t.Errorf("classical key: response %q should name the required key type", r.Response)
+	}
+
+	resp, r = sign(testdata.HybridPub)
+	if resp.Code != http.StatusOK || r.Status != "ok" {
+		t.Errorf("hybrid key: got status %d (%s), want %d", resp.Code, r.Response, http.StatusOK)
 	}
 }

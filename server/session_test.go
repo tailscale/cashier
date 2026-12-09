@@ -21,13 +21,7 @@ import (
 
 func newTestApp(t *testing.T, provider auth.Provider) *application {
 	t.Helper()
-	f, err := os.CreateTemp(t.TempDir(), "signing_key_")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Write(testdata.Priv)
-	f.Close()
-	keysigner, err := signer.New(&config.SSH{SigningKey: f.Name(), MaxAge: "4h"})
+	keysigner, err := signer.New(&config.SSH{SigningKey: writeSigningKey(t, testdata.Priv), MaxAge: "4h"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +34,17 @@ func newTestApp(t *testing.T, provider auth.Provider) *application {
 		CSRFSecret:   "0123456789abcdef",
 	})
 	return app
+}
+
+func writeSigningKey(t *testing.T, key []byte) string {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "signing_key_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(key)
+	f.Close()
+	return f.Name()
 }
 
 func testCallback(t *testing.T, app *application, originURL string) *httptest.ResponseRecorder {

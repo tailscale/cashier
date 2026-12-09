@@ -39,6 +39,7 @@ var parsedConfig = &Config{
 		SigningKey:           "signing_key",
 		AdditionalPrincipals: []string{"ec2-user", "ubuntu"},
 		MaxAge:               "720h",
+		RequirePQCKeys:       true,
 		Permissions:          []string{"permit-pty", "permit-X11-forwarding", "permit-port-forwarding", "permit-user-rc"},
 	},
 	AWS: &AWS{

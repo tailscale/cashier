@@ -19,6 +19,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/cashier-go/cashier/lib"
+	"github.com/cashier-go/cashier/server/signer"
 	"github.com/cashier-go/cashier/server/store"
 	"github.com/cashier-go/cashier/server/templates"
 )
@@ -75,6 +76,10 @@ func (a *application) sign(w http.ResponseWriter, r *http.Request) {
 	}
 	a.authprovider.Revoke(ctx, token) // We don't need this anymore.
 	cert, err := a.keysigner.SignUserKey(&req, username)
+	if errors.Is(err, signer.ErrKeyTypeNotAllowed) {
+		fail(w, http.StatusForbidden, err)
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, fmt.Errorf("%w: %w", errSigningKey, err))
 		return

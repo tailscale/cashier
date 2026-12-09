@@ -1,6 +1,6 @@
 module github.com/cashier-go/cashier
 
-go 1.26.0
+go 1.27.5
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
@@ -26,7 +26,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/stripe/krl v0.0.0-20220202203423-9dc12b164150
 	go4.org v0.0.0-20230225012048-214862532bf5
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.317.0
 	modernc.org/sqlite v1.63.0
