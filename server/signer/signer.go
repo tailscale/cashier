@@ -2,8 +2,10 @@ package signer
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,12 +28,27 @@ var defaultPermissions = map[string]string{
 	"permit-user-rc":          "",
 }
 
+// ErrKeyTypeNotAllowed is returned when the type of a user key submitted for
+// signing is not permitted by the server configuration.
+var ErrKeyTypeNotAllowed = errors.New("key type not allowed")
+
+// pqcCAKeyType is the CA key type required when require_pqc_keys is set, so
+// that every issued certificate carries a post-quantum signature.
+//
+// The pure ML-DSA types (ssh-mldsa-44 etc.) are deliberately not supported:
+// their certificates use golang.org vendor names that OpenSSH does not accept.
+const pqcCAKeyType = ssh.KeyAlgoMLDSA44Ed25519
+
+// pqcUserKeyTypes are the user key types accepted when require_pqc_keys is set.
+var pqcUserKeyTypes = []string{ssh.KeyAlgoMLDSA44Ed25519, ssh.KeyAlgoECDSA384}
+
 // KeySigner does the work of signing a ssh public key with the CA key.
 type KeySigner struct {
 	ca          ssh.Signer
 	validity    time.Duration
 	principals  []string
 	permissions []string
+	requirePQC  bool
 }
 
 func (s *KeySigner) setPermissions(cert *ssh.Certificate) {
@@ -55,6 +72,10 @@ func (s *KeySigner) SignUserKey(req *lib.SignRequest, username string) (*ssh.Cer
 	pubkey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(req.Key))
 	if err != nil {
 		return nil, err
+	}
+	if s.requirePQC && !slices.Contains(pqcUserKeyTypes, pubkey.Type()) {
+		return nil, fmt.Errorf("%w: %s: this CA only accepts %s keys",
+			ErrKeyTypeNotAllowed, pubkey.Type(), strings.Join(pqcUserKeyTypes, " or "))
 	}
 	now := time.Now().UTC()
 	expires := now.Add(s.validity)
@@ -108,10 +129,15 @@ func New(conf *config.SSH) (*KeySigner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error parsing duration '%s': %w", conf.MaxAge, err)
 	}
+	if conf.RequirePQCKeys && key.PublicKey().Type() != pqcCAKeyType {
+		return nil, fmt.Errorf("require_pqc_keys is set but CA key %s is %s, not %s",
+			conf.SigningKey, key.PublicKey().Type(), pqcCAKeyType)
+	}
 	return &KeySigner{
 		ca:          key,
 		validity:    validity,
 		principals:  conf.AdditionalPrincipals,
 		permissions: conf.Permissions,
+		requirePQC:  conf.RequirePQCKeys,
 	}, nil
 }

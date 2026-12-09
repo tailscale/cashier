@@ -84,6 +84,9 @@ type SSH struct {
 	AdditionalPrincipals []string `hcl:"additional_principals"`
 	MaxAge               string   `hcl:"max_age"`
 	Permissions          []string `hcl:"permissions"`
+	// RequirePQCKeys requires a post-quantum CA key and restricts the accepted
+	// user key types.
+	RequirePQCKeys bool `hcl:"require_pqc_keys"`
 }
 
 // AWS holds Amazon AWS configuration.

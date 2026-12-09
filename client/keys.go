@@ -48,13 +48,15 @@ func pemBlockForKey(priv interface{}) (*pem.Block, error) {
 	case *ed25519.PrivateKey:
 		b := edkey.MarshalED25519PrivateKey(*k)
 		return &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b}, nil
+	case *ssh.CompositePrivateKey:
+		return ssh.MarshalPrivateKey(k, "")
 	default:
 		return nil, errors.New("unable to create PEM block from key")
 	}
 }
 
 // KeyType sets the type of key to generate.
-// Valid types are: "rsa", "ecdsa", "ed25519".
+// Valid types are: "rsa", "ecdsa", "ed25519", "mldsa44-ed25519".
 // Default is "rsa"
 func KeyType(keyType string) KeyOption {
 	return func(o *options) {
@@ -67,7 +69,7 @@ func KeyType(keyType string) KeyOption {
 // KeySize sets the size of the key in bits.
 // RSA keys must be a minimum of 1024 bits. The default is 2048 bits.
 // ECDSA keys must be one of 256, 384, or 521 bits. The default is 256 bits.
-// Ed25519 keys are of a fixed size. This option is ignored.
+// Ed25519 and mldsa44-ed25519 keys are of a fixed size. This option is ignored.
 func KeySize(size int) KeyOption {
 	return func(o *options) {
 		o.size = size
@@ -122,8 +124,10 @@ func GenerateKey(options ...func(*options)) (Key, ssh.PublicKey, error) {
 		privkey, err = generateECDSAKey(config.size)
 	case "ed25519":
 		privkey, err = generateED25519Key()
+	case "mldsa44-ed25519":
+		privkey, err = ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
 	default:
-		privkey, err = generateRSAKey(config.size)
+		err = errors.New("unsupported key type")
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to generate %q key-pair: %w", config.keytype, err)
