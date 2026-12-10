@@ -143,3 +143,54 @@ func TestSignBad(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func (s *ClientSuite) TestSavePrivateFiles_HybridKey() {
+	key, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+	s.Require().NoError(err)
+	dir := s.T().TempDir()
+	s.Require().NoError(SavePrivateFiles(dir, &ssh.Certificate{KeyId: "key"}, key))
+	b, err := os.ReadFile(dir + "/id_key")
+	s.Require().NoError(err)
+	parsed, err := ssh.ParseRawPrivateKey(b)
+	s.Require().NoError(err)
+	s.True(key.Equal(parsed), "saved key does not match generated key")
+}
+
+func TestInstallHybridCert(t *testing.T) {
+	key, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.ParsePrivateKey(testdata.HybridCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &ssh.Certificate{
+		KeyId:           "hybrid_key",
+		Key:             pub,
+		CertType:        ssh.UserCert,
+		ValidBefore:     ssh.CertTimeInfinity,
+		ValidPrincipals: []string{"user"},
+	}
+	if err := c.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	a := agent.NewKeyring()
+	if err := InstallCert(a, c, key, "sshca.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	listedKeys, err := a.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listedKeys) != 2 {
+		t.Fatalf("Expected 2 keys, got %d", len(listedKeys))
+	}
+	if !bytes.Equal(listedKeys[0].Marshal(), c.Marshal()) {
+		t.Error("Certs not equal")
+	}
+}

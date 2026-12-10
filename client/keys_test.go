@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ed25519"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestGenerateKeys(t *testing.T) {
@@ -64,5 +65,24 @@ func TestGenerateKeySize(t *testing.T) {
 	_, ok := k.(*rsa.PrivateKey)
 	if !ok {
 		t.Errorf("Unexpected key type %T, wanted *rsa.PrivateKey", k)
+	}
+}
+
+func TestGenerateHybridKey(t *testing.T) {
+	k, pub, err := GenerateKey(KeyType("mldsa44-ed25519"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := k.(*ssh.CompositePrivateKey); !ok {
+		t.Errorf("Unexpected key type %T, wanted *ssh.CompositePrivateKey", k)
+	}
+	if pub.Type() != ssh.KeyAlgoMLDSA44Ed25519 {
+		t.Errorf("Unexpected public key type %q, wanted %q", pub.Type(), ssh.KeyAlgoMLDSA44Ed25519)
+	}
+}
+
+func TestGenerateUnknownKeyType(t *testing.T) {
+	if _, _, err := GenerateKey(KeyType("mldsa65-ed25519"), KeySize(2048)); err == nil {
+		t.Error("expected an error for an unsupported key type")
 	}
 }

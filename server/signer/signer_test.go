@@ -2,7 +2,14 @@ package signer
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/cashier-go/cashier/lib"
+	"github.com/cashier-go/cashier/server/config"
 	"github.com/cashier-go/cashier/server/store"
 	"github.com/cashier-go/cashier/testdata"
 )
@@ -143,5 +151,106 @@ func TestCertValidity(t *testing.T) {
 				t.Errorf("expected cert to be clamped to the maximum validity, got %d want ~%d", cert.ValidBefore, max)
 			}
 		})
+	}
+}
+
+func writeKey(t *testing.T, key []byte) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "signing_key")
+	if err := os.WriteFile(f, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestSignHybridUserKey(t *testing.T) {
+	r := &lib.SignRequest{Key: string(testdata.HybridPub), ValidUntil: time.Now().Add(1 * time.Hour)}
+	cert, err := signer.SignUserKey(r, "gopher1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cert.Key.Type(); got != ssh.KeyAlgoMLDSA44Ed25519 {
+		t.Errorf("cert key type = %q, want %q", got, ssh.KeyAlgoMLDSA44Ed25519)
+	}
+}
+
+func TestHybridSigningKey(t *testing.T) {
+	s, err := New(&config.SSH{SigningKey: writeKey(t, testdata.HybridCA), MaxAge: "1h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &lib.SignRequest{Key: string(testdata.HybridPub), ValidUntil: time.Now().Add(1 * time.Hour)}
+	cert, err := s.SignUserKey(r, "gopher1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cert.Signature.Format; got != ssh.KeyAlgoMLDSA44Ed25519 {
+		t.Errorf("cert signature format = %q, want %q", got, ssh.KeyAlgoMLDSA44Ed25519)
+	}
+	checker := ssh.CertChecker{}
+	if err := checker.CheckCert("gopher1", cert); err != nil {
+		t.Errorf("issued cert does not verify: %v", err)
+	}
+}
+
+func ecdsaPub(t *testing.T, curve elliptic.Curve) []byte {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ssh.MarshalAuthorizedKey(pub)
+}
+
+func TestRequirePQCKeys(t *testing.T) {
+	tests := []struct {
+		name    string
+		require bool
+		key     []byte
+		wantErr bool
+	}{
+		{"rsa key allowed when not required", false, testdata.Pub, false},
+		{"hybrid key allowed when not required", false, testdata.HybridPub, false},
+		{"rsa key rejected when required", true, testdata.Pub, true},
+		{"ecdsa p256 key rejected when required", true, ecdsaPub(t, elliptic.P256()), true},
+		{"ecdsa p521 key rejected when required", true, ecdsaPub(t, elliptic.P521()), true},
+		{"ecdsa p384 key allowed when required", true, ecdsaPub(t, elliptic.P384()), false},
+		{"hybrid key allowed when required", true, testdata.HybridPub, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := New(&config.SSH{SigningKey: writeKey(t, testdata.HybridCA), MaxAge: "1h", RequirePQCKeys: test.require})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &lib.SignRequest{Key: string(test.key), ValidUntil: time.Now().Add(1 * time.Hour)}
+			cert, err := s.SignUserKey(r, "gopher1")
+			if test.wantErr {
+				if !errors.Is(err, ErrKeyTypeNotAllowed) {
+					t.Errorf("got error %v, want %v", err, ErrKeyTypeNotAllowed)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := cert.Signature.Format; got != ssh.KeyAlgoMLDSA44Ed25519 {
+				t.Errorf("cert signature format = %q, want %q", got, ssh.KeyAlgoMLDSA44Ed25519)
+			}
+		})
+	}
+}
+
+func TestRequirePQCKeysRejectsClassicalCA(t *testing.T) {
+	_, err := New(&config.SSH{SigningKey: writeKey(t, testdata.Priv), MaxAge: "1h", RequirePQCKeys: true})
+	if err == nil {
+		t.Fatal("expected an error loading a classical CA key with require_pqc_keys set")
+	}
+	if !strings.Contains(err.Error(), ssh.KeyAlgoMLDSA44Ed25519) {
+		t.Errorf("error %q should name the required CA key type", err)
 	}
 }
